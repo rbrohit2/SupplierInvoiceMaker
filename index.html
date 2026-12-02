@@ -40,6 +40,7 @@ td{border:0;border-bottom:1px solid #E4EBF0;padding:5px 6px;vertical-align:middl
 tbody tr:nth-child(even) td{background:#FAFBFC}
 td input{width:100%;min-width:60px;height:30px;border:0;padding:4px;background:transparent;font:inherit;color:var(--text);border-radius:3px}
 td input:focus{outline:none;background:var(--teal-soft)}
+td input[readonly]{color:var(--muted)}
 td input[type=number]{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
 td input[type=date],td input[type=time]{font-size:12.5px}
 td .desc{min-width:220px}
@@ -230,7 +231,20 @@ function getRows(){
   });
 }
 
+// Blank supplier GSTIN (unregistered) means GST is 0% on every line and the field is locked.
+function syncGst(){
+  const unreg=!$('supGstin').value.trim();
+  [...$('rows').children].forEach(tr=>{
+    const g=tr.querySelector('.gst');
+    if(unreg){g.value='0';g.dataset.auto='1';g.readOnly=true}
+    else{
+      g.readOnly=false;
+      if(g.dataset.auto==='1'){g.value='';delete g.dataset.auto}
+    }
+  });
+}
 function refresh(){
+  syncGst();
   const rs=getRows();
   [...$('rows').children].forEach((tr,i)=>{
     const r=rs[i];
@@ -603,6 +617,7 @@ $('posStateSel').value='09';pickState('posStateSel','posState');
 loadDraft();
 syncStateSelects();
 $('supName').addEventListener('input',updateInvNo);
+$('supGstin').addEventListener('input',refresh);
 $('invDate').addEventListener('change',updateInvNo);
 applyBif();
 updateInvNo();
