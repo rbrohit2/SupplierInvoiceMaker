@@ -477,8 +477,7 @@ async function mergeSupports(baseBytes,lines){
         const src=await PDFDocument.load(bytes),pages=await out.copyPages(src,src.getPageIndices());
         pages.forEach(p=>out.addPage(p));
       }else{
-        const isPng=/png/i.test(f.type)||/\.png$/i.test(f.name);
-        const img=isPng?await out.embedPng(bytes):await out.embedJpg(bytes);
+        const img=await out.embedJpg(await imageToJpegBytes(f,1600,0.78));
         const page=out.addPage([595.28,841.89]);
         const pw=595.28,m=36,titleY=812,contentTop=770,contentBottom=40;
         const maxW=pw-2*m,maxH=contentTop-contentBottom;
@@ -514,6 +513,8 @@ async function exportInvoice(email){
   try{
     const base=await buildBase(v.h,v.lines,getSig());
     const bytes=await mergeSupports(base,v.lines);
+    const sizeKB=Math.round(bytes.byteLength/1024);
+    if(bytes.byteLength>1048576)alert(`The PDF is ${(bytes.byteLength/1048576).toFixed(2)} MB, above the 1 MB target. Large PDF attachments are the usual cause. Remove or split them and export again.`);
     const name=`Invoice_${v.h.invNo.replace(/[^A-Za-z0-9]+/g,'_')}_${v.h.supName.replace(/[^A-Za-z0-9]+/g,'_')}.pdf`;
     const blob=new Blob([bytes],{type:'application/pdf'}),url=URL.createObjectURL(blob);
     if(!email){
@@ -531,7 +532,7 @@ async function exportInvoice(email){
       }
     }
     bumpInvoiceNo();
-    setStatus('Invoice PDF created with line-wise supporting documents.');
+    setStatus(`Invoice PDF created (${sizeKB} KB) with line-wise supporting documents.`);
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){console.error(e);alert(e.message);setStatus('PDF could not be created.')}
 }
@@ -574,6 +575,37 @@ function toBlueInk(img){
   }
   x.putImageData(d,0,0);return c;
 }
+// Shrink a canvas to maxSide and return a PNG data URL (keeps transparency)
+function canvasToPng(c,maxSide){
+  const k=Math.min(1,maxSide/Math.max(c.width,c.height));
+  const o=document.createElement('canvas');
+  o.width=Math.round(c.width*k);o.height=Math.round(c.height*k);
+  o.getContext('2d').drawImage(c,0,0,o.width,o.height);
+  return o.toDataURL('image/png');
+}
+// Re-encode an image file as a smaller JPEG (white background) for the PDF
+function imageToJpegBytes(file,maxSide,quality){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onerror=()=>reject(new Error('Could not read '+file.name));
+    reader.onload=()=>{
+      const img=new Image();
+      img.onerror=()=>reject(new Error('Could not open image '+file.name));
+      img.onload=()=>{
+        const k=Math.min(1,maxSide/Math.max(img.width,img.height));
+        const c=document.createElement('canvas');
+        c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+        const x=c.getContext('2d');
+        x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+        x.drawImage(img,0,0,c.width,c.height);
+        const url=c.toDataURL('image/jpeg',quality);
+        resolve(Uint8Array.from(atob(url.split(',')[1]),ch=>ch.charCodeAt(0)));
+      };
+      img.src=reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 function downloadSig(){
   const s=getSig();
   if(!s){alert('Draw or upload a signature first.');return}
@@ -582,7 +614,7 @@ function downloadSig(){
 }
 function sigPos(e){const r=sigCanvas.getBoundingClientRect();return{x:(e.clientX-r.left)*sigCanvas.width/r.width,y:(e.clientY-r.top)*sigCanvas.height/r.height}}
 function clearSig(){sctx.clearRect(0,0,sigCanvas.width,sigCanvas.height);sigInk=false;sigUpload=null;$('sigFile').value='';$('sigName').textContent='Sign inside the box, or upload an image'}
-function getSig(){return sigUpload||(sigInk?sigCanvas.toDataURL('image/png'):null)}
+function getSig(){return sigUpload||(sigInk?canvasToPng(sigCanvas,320):null)}
 sigCanvas.addEventListener('pointerdown',e=>{
   if(sigUpload)clearSig();
   drawing=true;sigCanvas.setPointerCapture(e.pointerId);
@@ -602,7 +634,7 @@ $('sigFile').addEventListener('change',e=>{
       const k=Math.min(sigCanvas.width/img.width,sigCanvas.height/img.height,1);
       const w=img.width*k,h=img.height*k;
       const blue=toBlueInk(img);sctx.drawImage(blue,(sigCanvas.width-w)/2,(sigCanvas.height-h)/2,w,h);
-      sigUpload=blue.toDataURL('image/png');sigInk=true;$('sigName').textContent='Uploaded: '+f.name;
+      sigUpload=canvasToPng(blue,320);sigInk=true;$('sigName').textContent='Uploaded: '+f.name;
     };
     img.src=reader.result;
   };
