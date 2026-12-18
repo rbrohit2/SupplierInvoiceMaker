@@ -81,6 +81,9 @@ table.bif .c-gst{display:none}
 .sigacts{display:flex;gap:8px}
 .sigup{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .sigup label{cursor:pointer}
+.tplbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--rule);background:#FBFCFD}
+.tplgroup{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tplbar select,.tplbar input{height:34px;border:1px solid var(--rule-strong);border-radius:4px;padding:0 9px;font:inherit;min-width:220px;background:#fff}
 .bottom{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:center;padding:12px 20px;background:#fff;border-top:1px solid var(--rule);box-shadow:0 -6px 18px rgba(18,52,77,.07);justify-content:flex-end;z-index:5;flex-wrap:wrap}
 .status{margin-right:auto;color:var(--ok);font-weight:500;font-size:13px}
 @media(max-width:1000px){.sigwrap{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.span4{grid-column:span 2}.decs{grid-template-columns:1fr 1fr}}
@@ -93,7 +96,15 @@ table.bif .c-gst{display:none}
 
 <main class="wrap">
 
-<section class="card"><h2>1. Supplier (airport assistance representative)</h2><div class="grid compact">
+<section class="card"><h2>1. Supplier (airport assistance representative)</h2>
+<div class="tplbar">
+<div class="tplgroup"><select id="tplSelect" aria-label="Saved vendor templates"><option value="">Saved vendor templates</option></select>
+<button class="btn light" type="button" onclick="loadTemplate()">Load</button>
+<button class="btn danger" type="button" onclick="deleteTemplate()">Delete</button></div>
+<div class="tplgroup"><input id="tplName" placeholder="Template name, e.g. Rohit Bansal - Delhi">
+<button class="btn primary" type="button" onclick="saveTemplate()">Save as template</button></div>
+</div>
+<div class="grid compact">
 <div class="field span2"><input id="supName" placeholder="Supplier name *"></div>
 <div class="field span2"><input id="supAddr" placeholder="Address *"></div>
 <div class="field"><input id="supGstin" maxlength="15" placeholder="GSTIN (blank if unregistered)" style="text-transform:uppercase"></div>
@@ -116,10 +127,15 @@ table.bif .c-gst{display:none}
 </div></section>
 
 <section class="card"><h2>3. Invoice details</h2><div class="grid">
-<div class="field"><label class="req">Invoice no. (auto: Name / FY / Sequence)</label><input id="invNo" maxlength="16" readonly></div>
+<div class="field"><label class="req">Invoice no. (auto, you can edit)</label><input id="invNo" maxlength="16"></div>
 <div class="field"><label class="req">Invoice date</label><input id="invDate" type="date"></div>
 <div class="field"><label class="req">Place of supply - state</label><select id="posStateSel" onchange="pickState('posStateSel','posState');refresh()"></select></div>
 <div class="field"><label class="req">Place of supply - state code</label><input id="posState" maxlength="2" readonly></div>
+<div class="field"><label class="req" for="currency">Currency</label><select id="currency" onchange="applyCurrency();refresh()">
+<option value="INR" selected>INR - Indian Rupee</option><option value="GBP">GBP - British Pound</option><option value="EUR">EUR - Euro</option><option value="USD">USD - US Dollar</option><option value="CAD">CAD - Canadian Dollar</option><option value="JPY">JPY - Japanese Yen</option><option value="AUD">AUD - Australian Dollar</option><option value="OTHER">Other (specify)</option></select></div>
+<div class="field" hidden><label class="req">Currency code</label><input id="otherCode" maxlength="3" placeholder="e.g. SGD" style="text-transform:uppercase"></div>
+<div class="field" hidden><label class="req">Currency name (for words)</label><input id="otherName" placeholder="e.g. Singapore Dollars"></div>
+<div class="field" hidden><label>Minor unit name</label><input id="otherMinor" placeholder="e.g. Cents"></div>
 <div class="field"><label for="rcm">Reverse charge (recipient pays GST)</label><select id="rcm"><option value="no" selected>No</option><option value="yes">Yes</option></select></div>
 </div></section>
 
@@ -131,7 +147,7 @@ table.bif .c-gst{display:none}
 </tr></thead><tbody id="rows"></tbody></table></div>
 <div class="bar"><div class="buttons"><button class="btn primary" onclick="addRow()">+ Add line</button>
 <label><input id="bif" type="checkbox" onchange="applyBif();refresh()"> Bifurcate tax into CGST / SGST / IGST columns</label></div>
-<div>Lines: <b id="rowCount">0</b> &nbsp; Taxable: INR <b id="tTaxable">0.00</b> &nbsp; GST: INR <b id="tTax">0.00</b> &nbsp; Total: INR <b id="tTotal">0.00</b></div></div>
+<div>Lines: <b id="rowCount">0</b> &nbsp; Taxable: <span class="cc">INR</span> <b id="tTaxable">0.00</b> &nbsp; GST: <span class="cc">INR</span> <b id="tTax">0.00</b> &nbsp; Total: <span class="cc">INR</span> <b id="tTotal">0.00</b></div></div>
 <div class="help">Same state codes for supplier and place of supply give CGST + SGST (half each). Different codes give IGST. Without the bifurcate option, the tax shows as one GST column. Use <b>+ Attach</b> on each line where reimbursement is claimed to attach the bill, receipt or other proof.</div>
 </section>
 
@@ -161,14 +177,38 @@ table.bif .c-gst{display:none}
 <script>
 const $=x=>document.getElementById(x);
 const DRAFT_KEY='airportInvoiceDraftV1', INV_KEY='airportInvNext';
-const FIELDS=['supName','supAddr','supGstin','supPan','supState','supEmail','supMobile','supBank','supIfsc','recName','recAddr','recGstin','recPan','recState','recEmail','invNo','invDate','posState','remarks'];
+const FIELDS=['currency','otherCode','otherName','otherMinor','supName','supAddr','supGstin','supPan','supState','supEmail','supMobile','supBank','supIfsc','recName','recAddr','recGstin','recPan','recState','recEmail','invNo','invDate','posState','remarks'];
 const STATES=[['01','Jammu and Kashmir'],['02','Himachal Pradesh'],['03','Punjab'],['04','Chandigarh'],['05','Uttarakhand'],['06','Haryana'],['07','Delhi'],['08','Rajasthan'],['09','Uttar Pradesh'],['10','Bihar'],['11','Sikkim'],['12','Arunachal Pradesh'],['13','Nagaland'],['14','Manipur'],['15','Mizoram'],['16','Tripura'],['17','Meghalaya'],['18','Assam'],['19','West Bengal'],['20','Jharkhand'],['21','Odisha'],['22','Chhattisgarh'],['23','Madhya Pradesh'],['24','Gujarat'],['26','Dadra and Nagar Haveli and Daman and Diu'],['27','Maharashtra'],['29','Karnataka'],['30','Goa'],['31','Lakshadweep'],['32','Kerala'],['33','Tamil Nadu'],['34','Puducherry'],['35','Andaman and Nicobar Islands'],['36','Telangana'],['37','Andhra Pradesh'],['38','Ladakh'],['97','Other Territory']];
 const STATE_NAME=Object.fromEntries(STATES);
 const LINE_KEYS=['desc','date','from','to','fileCode','flight','time','sac','qty','rate','gst'];
 const GSTIN_RE=/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const DECLS=['The particulars given above are true and correct.','Supporting documents are attached against each line where reimbursement is claimed.','The services were provided as per the requirement received for the dates as shown.'];
 const r2=n=>Math.round((+n||0)*100)/100;
-const fmt=n=>(+n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const CURRENCIES={
+  INR:{name:'Rupees',minor:'Paise',dec:2,locale:'en-IN'},
+  GBP:{name:'Pounds Sterling',minor:'Pence',dec:2,locale:'en-US'},
+  EUR:{name:'Euros',minor:'Cents',dec:2,locale:'en-US'},
+  USD:{name:'US Dollars',minor:'Cents',dec:2,locale:'en-US'},
+  CAD:{name:'Canadian Dollars',minor:'Cents',dec:2,locale:'en-US'},
+  AUD:{name:'Australian Dollars',minor:'Cents',dec:2,locale:'en-US'},
+  JPY:{name:'Japanese Yen',minor:'',dec:0,locale:'en-US'}
+};
+function curCfg(){
+  const v=$('currency').value;
+  if(v==='OTHER'){
+    const code=($('otherCode').value||'').trim().toUpperCase();
+    return{code:code||'XXX',name:($('otherName').value||code||'Units').trim(),minor:($('otherMinor').value||'').trim(),dec:2,locale:'en-US'};
+  }
+  return Object.assign({code:CURRENCIES[v]?v:'INR'},CURRENCIES[v]||CURRENCIES.INR);
+}
+const fmt=n=>{const c=curCfg();return (+n||0).toLocaleString(c.locale,{minimumFractionDigits:c.dec,maximumFractionDigits:c.dec})};
+function applyCurrency(){
+  const isOther=$('currency').value==='OTHER';
+  ['otherCode','otherName','otherMinor'].forEach(id=>$(id).closest('.field').hidden=!isOther);
+  const c=curCfg();
+  document.querySelectorAll('.cc').forEach(e=>e.textContent=c.code);
+  document.querySelectorAll('th').forEach(th=>{th.textContent=th.textContent.replace(/\([A-Z]{3}\)/,'('+c.code+')')});
+}
 const code=x=>String(x||'').trim().padStart(2,'0');
 const setStatus=t=>$('status').textContent=t;
 function fdate(v){const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}-${m[2]}-${m[1]}`:String(v||'')}
@@ -278,6 +318,10 @@ function validate(){
     if(r.gst==='')miss.push(n+': GST %');
   });
   if(!h.decl.every(Boolean))miss.push('all declarations ticked');
+  if($('currency').value==='OTHER'){
+    if(!/^[A-Z]{3}$/.test(curCfg().code))miss.push('Other currency code (3 letters, e.g. SGD)');
+    if(!$('otherName').value.trim())miss.push('Other currency name');
+  }
   if(!getSig())miss.push('signature (draw or upload)');
   if(miss.length){alert('Please complete: '+miss.join('; '));return null}
   return{h,lines};
@@ -286,6 +330,25 @@ function validate(){
 const ones=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],
       tens=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
 function tw(n){return n<20?ones[n]:tens[Math.floor(n/10)]+(n%10?' '+ones[n%10]:'')}
+function intlWords(n){
+  if(!n)return'Zero';
+  const parts=[];
+  for(const[v,w]of[[1e9,'Billion'],[1e6,'Million'],[1e3,'Thousand']]){if(n>=v){parts.push(intlWords(Math.floor(n/v))+' '+w);n%=v}}
+  if(n>=100){parts.push(ones[Math.floor(n/100)]+' Hundred');n%=100}
+  if(n)parts.push(tw(n));
+  return parts.join(' ');
+}
+function amountWords(n){
+  const c=curCfg();
+  if(c.code==='INR')return inWords(n);
+  const scale=Math.pow(10,c.dec);
+  let major=Math.floor(n+1e-9);
+  let minor=c.dec?Math.round((n-major)*scale+1e-9):0;
+  if(minor>=scale){major+=1;minor=0}
+  let s=(major?intlWords(major):'Zero')+' '+c.name;
+  if(c.dec&&minor&&c.minor)s+=' and '+intlWords(minor)+' '+c.minor;
+  return s+' Only';
+}
 function inWords(n){
   n=Math.round(n);if(!n)return'Zero Rupees Only';
   let a=[];
@@ -298,6 +361,7 @@ function inWords(n){
 async function buildBase(h,lines,sig){
   const{jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'});
   const intra=isIntra(h),bif=h.bif;
+  const cur=curCfg().code;
   const L=14,R=196,W=R-L,BOTTOM=262;
   const INK=[18,52,77],ACCENT=[8,121,173],TEXT=[31,41,51],MUTED=[91,107,121],RULE=[213,221,227];
   const setC=c=>doc.setTextColor(c[0],c[1],c[2]);
@@ -322,7 +386,7 @@ async function buildBase(h,lines,sig){
 
   setC(INK);doc.setFont('helvetica','bold');doc.setFontSize(19);doc.text('Tax Invoice',R,y+2,{align:'right'});
   let my=y+12;
-  const meta=[['Invoice no.',h.invNo],['Invoice date',fdate(h.invDate)],['Place of supply',(h.posStateName||'')+' ('+code(h.posState)+')'],['Reverse charge',h.rcm?'Yes':'No'],['Supply type',intra?'Intra-state (CGST + SGST)':'Inter-state (IGST)']];
+  const meta=[['Invoice no.',h.invNo],['Invoice date',fdate(h.invDate)],['Currency',cur],['Place of supply',(h.posStateName||'')+' ('+code(h.posState)+')'],['Reverse charge',h.rcm?'Yes':'No'],['Supply type',intra?'Intra-state (CGST + SGST)':'Inter-state (IGST)']];
   doc.setFontSize(8.6);
   for(const[k,v]of meta){
     setC(MUTED);doc.setFont('helvetica','normal');doc.text(k,R-62,my);
@@ -344,8 +408,8 @@ async function buildBase(h,lines,sig){
 
   // ---------- Line table ----------
   const heads=bif
-    ?['No','Description','Service date','From','To','File code','Flight / Train / Transport','Time','SAC','Qty','Rate','GST %','Taxable','CGST','SGST','IGST','Total']
-    :['No','Description','Service date','From','To','File code','Flight / Train / Transport','Time','SAC','Qty','Rate','GST %','Taxable','GST','Total'];
+    ?['No','Description','Service date','From','To','File code','Flight / Train / Transport','Time','SAC','Qty',`Rate (${cur})`,'GST %',`Taxable (${cur})`,'CGST','SGST','IGST',`Total (${cur})`]
+    :['No','Description','Service date','From','To','File code','Flight / Train / Transport','Time','SAC','Qty',`Rate (${cur})`,'GST %',`Taxable (${cur})`,'GST',`Total (${cur})`];
   const weights=bif
     ?[6,17,15,10,10,13,12,9,11,6,13,11,14,10,10,10,13]
     :[6,18,16,11,11,15,15,9,12,6,14,11,15,12,14];
@@ -413,13 +477,13 @@ async function buildBase(h,lines,sig){
   hline(sy-1.6,INK,0.4,sx,vx);
   sy+=1.6;
   setC(INK);doc.setFont('helvetica','bold');doc.setFontSize(10);
-  doc.text('Grand total (INR)',sx,sy+3.6);doc.text(fmt(totals.total),vx,sy+3.6,{align:'right'});
+  doc.text(`Grand total (${cur})`,sx,sy+3.6);doc.text(fmt(totals.total),vx,sy+3.6,{align:'right'});
   const sumEnd=sy+7;
 
   let lx=L,lyy=top;
   setC(MUTED);doc.setFont('helvetica','bold');doc.setFontSize(8);doc.text('Amount in words',lx,lyy);lyy+=4.6;
   setC(INK);doc.setFont('helvetica','bold');doc.setFontSize(9);
-  for(const l of wrap(inWords(totals.total),98)){doc.text(l,lx,lyy);lyy+=4.6}
+  for(const l of wrap(amountWords(totals.total),98)){doc.text(l,lx,lyy);lyy+=4.6}
   if(h.supBank||h.supIfsc){
     lyy+=3;setC(MUTED);doc.setFont('helvetica','bold');doc.setFontSize(8);doc.text('Bank details',lx,lyy);lyy+=4.6;
     setC(TEXT);doc.setFont('helvetica','normal');doc.setFontSize(8.6);
@@ -497,8 +561,13 @@ const SEQ_PREFIX='airportInvSeq|';
 function fyOf(iso){const m=String(iso).match(/^(\d{4})-(\d{2})/);if(!m)return'';const y=+m[1],mo=+m[2],s=mo>=4?y:y-1;return `${s}-${String(s+1).slice(2)}`}
 function invParts(){return{pfx:$('supName').value.replace(/[^A-Za-z]/g,'').slice(0,3).toUpperCase(),fy:fyOf($('invDate').value)}}
 function nextSeq(pfx,fy){return(+localStorage.getItem(SEQ_PREFIX+pfx+'|'+fy)||0)+1}
-function updateInvNo(){const{pfx,fy}=invParts();$('invNo').value=pfx&&fy?`${pfx}/${fy}/${nextSeq(pfx,fy)}`:''}
-function bumpInvoiceNo(){const{pfx,fy}=invParts();if(pfx&&fy){localStorage.setItem(SEQ_PREFIX+pfx+'|'+fy,String(nextSeq(pfx,fy)));updateInvNo()}}
+function updateInvNo(){if($('invNo').dataset.manual==='1')return;const{pfx,fy}=invParts();$('invNo').value=pfx&&fy?`${pfx}/${fy}/${nextSeq(pfx,fy)}`:''}
+function bumpInvoiceNo(){
+  const cur=$('invNo').value.trim();
+  const m=cur.match(/^([A-Za-z]+)\/(\d{4}-\d{2})\/(\d+)$/);
+  if(m){localStorage.setItem(SEQ_PREFIX+m[1].toUpperCase()+'|'+m[2],m[3]);return}
+  if($('invNo').dataset.manual!=='1'){const{pfx,fy}=invParts();if(pfx&&fy){localStorage.setItem(SEQ_PREFIX+pfx+'|'+fy,String(nextSeq(pfx,fy)));updateInvNo()}}
+}
 function populateStates(){
   const opts='<option value="">Select state *</option>'+STATES.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
   $('supStateSel').innerHTML=opts;$('posStateSel').innerHTML=opts;
@@ -523,7 +592,7 @@ async function exportInvoice(email){
       const file=new File([blob],name,{type:'application/pdf'});
       const grand=fmt(r2(v.lines.reduce((s,r)=>s+r.total,0)));
       const subject=`Tax invoice ${v.h.invNo} | ${v.h.supName} | ${fdate(v.h.invDate)}`;
-      const body=`Dear Accounts,\n\nPlease find attached tax invoice ${v.h.invNo} dated ${fdate(v.h.invDate)} for INR ${grand}.\n\nRegards,\n${v.h.supName}`;
+      const body=`Dear Accounts,\n\nPlease find attached tax invoice ${v.h.invNo} dated ${fdate(v.h.invDate)} for ${curCfg().code} ${grand}.\n\nRegards,\n${v.h.supName}`;
       if(navigator.canShare&&navigator.canShare({files:[file]})){
         await navigator.share({files:[file],title:subject,text:body});
       }else{
@@ -541,6 +610,7 @@ function saveDraft(){
   const d={fields:{},rows:getRows().map(r=>{const o={};LINE_KEYS.forEach(k=>o[k]=r[k]);return o}),
            checks:[$('rcm').value==='yes',$('dec1').checked,$('dec2').checked,$('dec3').checked,$('bif').checked]};
   FIELDS.forEach(k=>d.fields[k]=$(k).value);
+  d.manualInv=$('invNo').dataset.manual==='1';
   localStorage.setItem(DRAFT_KEY,JSON.stringify(d));
   setStatus('Draft saved in this browser. Supporting files must be attached again after reopening.');
 }
@@ -548,6 +618,7 @@ function loadDraft(){
   try{
     const d=JSON.parse(localStorage.getItem(DRAFT_KEY));if(!d)return;
     FIELDS.forEach(k=>{if(d.fields[k]!=null)$(k).value=d.fields[k]});
+    if(d.manualInv)$('invNo').dataset.manual='1';
     $('rows').innerHTML='';
     d.rows.forEach(r=>addRow(r));
     $('rcm').value=d.checks?.[0]?'yes':'no';
@@ -641,6 +712,52 @@ $('sigFile').addEventListener('change',e=>{
   reader.readAsDataURL(f);
 });
 
+// Saved vendor templates (supplier details only, kept in this browser)
+const TPL_KEY='airportInvoiceVendors';
+const TPL_FIELDS=['supName','supAddr','supGstin','supPan','supState','supEmail','supMobile','supBank','supIfsc'];
+function getTemplates(){try{return JSON.parse(localStorage.getItem(TPL_KEY))||{}}catch(e){return{}}}
+function refreshTplList(selected){
+  const t=getTemplates();
+  $('tplSelect').innerHTML='<option value="">Saved vendor templates</option>'+Object.keys(t).sort().map(n=>{const e=document.createElement('option');e.value=n;e.textContent=n;return e.outerHTML}).join('');
+  if(selected)$('tplSelect').value=selected;
+}
+function saveTemplate(){
+  const name=$('tplName').value.trim();
+  if(!name){alert('Type a name for this template first.');return}
+  const data={};TPL_FIELDS.forEach(k=>data[k]=$(k).value);
+  const t=getTemplates();t[name]=data;
+  localStorage.setItem(TPL_KEY,JSON.stringify(t));
+  refreshTplList(name);
+  setStatus(`Template "${name}" saved in this browser.`);
+}
+function loadTemplate(){
+  const name=$('tplSelect').value;
+  if(!name){alert('Choose a template to load.');return}
+  const d=getTemplates()[name];
+  if(!d){alert('That template no longer exists.');return}
+  TPL_FIELDS.forEach(k=>{if(d[k]!=null)$(k).value=d[k]});
+  syncStateSelects();
+  delete $('invNo').dataset.manual;   // a new vendor gets its own auto number
+  $('supName').dispatchEvent(new Event('input'));
+  $('supGstin').dispatchEvent(new Event('input'));
+  $('tplName').value=name;
+  setStatus(`Loaded vendor "${name}".`);
+}
+function deleteTemplate(){
+  const name=$('tplSelect').value;
+  if(!name)return;
+  if(!confirm(`Delete the template "${name}"?`))return;
+  const t=getTemplates();delete t[name];
+  localStorage.setItem(TPL_KEY,JSON.stringify(t));
+  refreshTplList();
+  setStatus('Template deleted.');
+}
+// Typing an invoice number yourself keeps it; clearing the box returns to auto numbering
+$('invNo').addEventListener('input',()=>{
+  if($('invNo').value.trim()){$('invNo').dataset.manual='1'}
+  else{delete $('invNo').dataset.manual;updateInvNo()}
+});
+
 // Initial values
 populateStates();
 const d0=new Date();
@@ -648,12 +765,15 @@ $('invDate').value=new Date(d0.getTime()-d0.getTimezoneOffset()*60000).toISOStri
 $('posStateSel').value='09';pickState('posStateSel','posState');
 loadDraft();
 syncStateSelects();
+applyCurrency();
+['otherCode','otherName','otherMinor'].forEach(id=>$(id).addEventListener('input',()=>{applyCurrency();refresh()}));
 $('supName').addEventListener('input',updateInvNo);
 $('supGstin').addEventListener('input',refresh);
 $('invDate').addEventListener('change',updateInvNo);
 applyBif();
 updateInvNo();
 if(!$('rows').children.length)addRow();
+refreshTplList();
 refresh();
 </script>
 </body></html>
